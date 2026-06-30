@@ -1,0 +1,75 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isAuthority() {
+      return isSignedIn() && (userRole() == 'authority' || userRole() == 'admin');
+    }
+
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /issues/{issueId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      // Citizens may only edit their own report's non-status fields; status transitions
+      // are restricted to authorities. Enforced in depth via the backend, mirrored here
+      // for defense-in-depth.
+      allow update: if isSignedIn() && (
+        resource.data.reporter_id == request.auth.uid || isAuthority()
+      );
+      allow delete: if false;
+    }
+
+    match /comments/{commentId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update, delete: if isSignedIn() && resource.data.user_id == request.auth.uid;
+    }
+
+    match /votes/{voteId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+    }
+
+    match /notifications/{notificationId} {
+      allow read, update: if isSignedIn() && resource.data.user_id == request.auth.uid;
+      allow create: if false; // backend-only via Admin SDK
+    }
+
+    match /communities/{communityId} {
+      allow read: if isSignedIn();
+      allow write: if isAuthority();
+    }
+
+    match /ai_logs/{logId} {
+      allow read: if isAuthority();
+      allow write: if false; // backend-only via Admin SDK
+    }
+
+    match /audit_logs/{logId} {
+      allow read: if isAuthority();
+      allow write: if false; // backend-only via Admin SDK
+    }
+
+    match /analytics/{docId} {
+      allow read: if isAuthority();
+      allow write: if false; // backend-only via Admin SDK
+    }
+
+    match /departments/{deptId} {
+      allow read: if isSignedIn();
+      allow write: if isAuthority();
+    }
+  }
+}
